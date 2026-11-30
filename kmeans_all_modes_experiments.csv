@@ -1,0 +1,4 @@
+execution_mode,dataset_size,number_of_clusters,n_workers,chunk_size,execution_time_seconds,speedup,parallel_efficiency_percent,inertia,iterations,converged,ari_vs_sequential
+Sequential,10000,3,1,,0.028888299828395247,1.0,,138565.17679775087,7,True,1.0
+Multiprocessing,10000,3,4,2500,17.531172200106084,0.001647824771706962,0.04119561929267405,138565.17679775087,7,True,1.0
+Dask Distributed,10000,3,4,2500,22.77890170016326,0.001268204244816079,0.03170510612040198,138565.17679775087,7,True,1.0
