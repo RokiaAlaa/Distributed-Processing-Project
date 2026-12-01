@@ -1,0 +1,7 @@
+numpy
+pandas
+matplotlib
+psutil
+scikit-learn
+dask[distributed]
+pytest
