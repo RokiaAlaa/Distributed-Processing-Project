@@ -2,7 +2,7 @@ import time
 import numpy as np
 
 from dask.distributed import Client, LocalCluster
-from kmeans.algorithm import initialize_centroids, assign_clusters
+from core.kmeans import initialize_centroids, assign_clusters
 
 
 def process_chunk_dask(X_chunk, centroids):
@@ -235,7 +235,7 @@ def run_distributed(
 # Test the distributed implementation
 if __name__ == "__main__":
 
-    from kmeans.data_generator import generate_dataset
+    from core.data_generator import generate_dataset
 
     X, true_labels, true_centers = generate_dataset(
         n_samples=10000,
