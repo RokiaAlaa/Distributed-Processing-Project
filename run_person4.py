@@ -12,7 +12,7 @@ from scheduling.load_balancing import compare_before_after
 
 
 def main():
-    N, K, WORKERS, CHUNK = 1_000_000, 3, 4, 10_000
+    N, K, WORKERS, CHUNK = 1_000_000, 3, 2, 10_000
 
     X, _, _ = generate_dataset(
         n_samples=N, n_features=2, n_clusters=K, random_state=42
