@@ -110,7 +110,7 @@ def run_parallel(
     start_time = time.perf_counter()
 
     # Import the same initialization function as manual K-Means
-    from kmeans.algorithm import initialize_centroids
+    from core.kmeans import initialize_centroids
 
     # Initialize the centroids
     centroids = initialize_centroids(
@@ -178,7 +178,7 @@ def run_parallel(
                 break
 
     # Calculate final assignments and inertia
-    from kmeans.algorithm import assign_clusters
+    from core.kmeans import assign_clusters
 
     labels, minimum_distances = assign_clusters(
         X, centroids
@@ -211,7 +211,7 @@ def run_parallel(
 # Windows requires the main guard for multiprocessing
 if __name__ == "__main__":
 
-    from kmeans.data_generator import generate_dataset
+    from core.data_generator import generate_dataset
 
     print("Generating dataset...")
 
