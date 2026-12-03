@@ -2,10 +2,10 @@
 import csv
 import os
 
-from kmeans.data_generator import generate_dataset
-from kmeans.sequential import run_sequential
-from kmeans.parallel import run_parallel
-from kmeans.distributed import run_distributed
+from core.data_generator import generate_dataset
+from core.sequential import run_sequential
+from core.parallel import run_parallel
+from core.distributed import run_distributed
 
 from sklearn.metrics import adjusted_rand_score
 
