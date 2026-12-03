@@ -1,0 +1,5 @@
+dataset_size,k,n_workers,chunk_size,workload_skew,policy,avg_time,iterations,imbalance_ratio,utilization_percent,idle_time
+1000000,3,2,10000,,static,1.3377,6,1.014,94.1,0.1544
+1000000,3,2,10000,,dynamic,1.3178,6,1.003,94.4,0.1482
+1000000,3,2,10000,2.0,static,1.2383,6,1.555,62.4,0.8855
+1000000,3,2,10000,2.0,dynamic,1.2848,6,1.002,95.1,0.1228

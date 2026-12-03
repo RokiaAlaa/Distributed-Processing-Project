@@ -1,0 +1,3 @@
+dataset_size,k,n_workers,chunk_size,workload_skew,stage,strategy,avg_time,imbalance_ratio,utilization_percent,idle_time
+1000000,3,2,10000,2.0,before,static_block,1.2299,1.55,62.6,0.8663
+1000000,3,2,10000,2.0,after,dynamic_largest_first,1.3109,1.007,94.6,0.1433
