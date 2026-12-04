@@ -5,3 +5,4 @@ psutil
 scikit-learn
 dask[distributed]
 pytest
+PyQt6
