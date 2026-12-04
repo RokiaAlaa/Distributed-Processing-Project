@@ -5,7 +5,8 @@ the failure, let Dask reschedule the unfinished tasks on the remaining
 workers, then check that the final result is still correct.
 
 Events (dicts) follow the shared fault-event format:
-    event_type, worker_id, timestamp, affected_tasks, recovery_status
+    event_type, worker_id (int, same as in the task records), timestamp,
+    affected_tasks, recovery_status
 
 What is recovered: every task. Each task carries its own data and (for Monte
 Carlo) its own random stream, so Dask can simply run it again on another
@@ -69,13 +70,14 @@ def run_fault_scenario(tasks, worker_fn, combine_fn, expected, n_workers=4,
     cluster, client = create_cluster(n_workers)
     try:
         slow_fn = partial(_slow, worker_fn, delay)
-        futures = [client.submit(_timed_task, slow_fn, t, i,
+        run_start = time.time()
+        futures = [client.submit(_timed_task, slow_fn, t, i, run_start,
                                  key="task-%d" % i, pure=False)
                    for i, t in enumerate(tasks)]
 
         workers = client.scheduler_info()["workers"]
         addr = [a for a, w in workers.items() if w["name"] == victim][0]
-        victim_id = "worker-%s" % victim
+        victim_id = victim
 
         # wait until some tasks are done and the victim is busy
         deadline = time.time() + 60
@@ -183,7 +185,7 @@ def save_evidence(outputs, folder=None):
             "killed_worker": out["events"][0]["worker_id"],
             "n_tasks": len(out["records"]),
             "affected_tasks": " ".join(out["affected_tasks"]),
-            "rerun_on": " ".join(out["rescheduled_on"]),
+            "rerun_on": " ".join(str(w) for w in out["rescheduled_on"]),
             "detection_seconds": round(t["failure_detected"] - t["worker_killed"], 3),
             "recovery_seconds": round(
                 events_end(t) - t["worker_killed"], 3),
