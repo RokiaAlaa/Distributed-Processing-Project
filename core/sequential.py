@@ -2,7 +2,7 @@
 import time
 import numpy as np
 
-from kmeans.algorithm import kmeans
+from core.kmeans import kmeans
 
 
 def run_sequential(
@@ -59,7 +59,7 @@ def run_sequential(
 # Test sequential execution
 if __name__ == "__main__":
 
-    from kmeans.data_generator import generate_dataset
+    from core.data_generator import generate_dataset
 
     print("Generating dataset...")
 
