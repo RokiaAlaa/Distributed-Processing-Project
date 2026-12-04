@@ -4,6 +4,9 @@ Same generic call as the other runners:
     run_dask(tasks, worker_fn, combine_fn, n_workers, scheduling_type)
 returns (combined_result, timing_records).
 
+Timing record: task_id, chunk_id, worker_id (int, 0..n-1), start_time and
+end_time (seconds from the start of the run), duration, status ("completed").
+
 - scheduling_type="dynamic": Dask's default behaviour. All tasks are submitted
   and a worker that becomes free takes the next waiting task.
 - scheduling_type="static": every task is pinned to one worker BEFORE the run
@@ -13,22 +16,13 @@ import time
 
 from dask.distributed import Client, LocalCluster, get_worker
 
+from core.execution import timed_task
 
-def _timed_task(worker_fn, task, task_id):
-    """Run one task on a Dask worker and record when and where it ran."""
-    start = time.time()
-    result = worker_fn(task)
-    end = time.time()
-    record = {
-        "task_id": task_id,
-        "chunk_id": task.get("chunk_id", task_id) if isinstance(task, dict) else task_id,
-        "worker_id": "worker-%s" % get_worker().name,
-        "start_time": start,
-        "end_time": end,
-        "duration": end - start,
-        "status": "done",
-    }
-    return result, record
+
+def _timed_task(worker_fn, task, task_id, run_start):
+    """Run one task on a Dask worker (same timing wrapper as the other modes)."""
+    return timed_task(worker_fn, task, task_id, run_start,
+                      worker_id=int(get_worker().name))
 
 
 def create_cluster(n_workers):
@@ -66,18 +60,19 @@ def run_dask(tasks, worker_fn, combine_fn, n_workers=4,
         cluster, client = create_cluster(n_workers)
 
     try:
+        run_start = time.time()
         futures = []
         if scheduling_type == "static":
             addresses = sorted(client.scheduler_info()["workers"])
             for i, task in enumerate(tasks):
                 target = addresses[i % len(addresses)]   # fixed before the run
                 futures.append(client.submit(
-                    _timed_task, worker_fn, task, i,
+                    _timed_task, worker_fn, task, i, run_start,
                     workers=[target], allow_other_workers=False, pure=False))
         else:
             for i, task in enumerate(tasks):
                 futures.append(client.submit(
-                    _timed_task, worker_fn, task, i, pure=False))
+                    _timed_task, worker_fn, task, i, run_start, pure=False))
 
         outputs = client.gather(futures)          # same order as tasks
     finally:
