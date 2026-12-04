@@ -4,6 +4,13 @@ Same generic call as the other runners:
     run_dask(tasks, worker_fn, combine_fn, n_workers, scheduling_type)
 returns (combined_result, timing_records).
 
+Optional, for the GUI (all called from the thread that calls run_dask):
+    task_callback(record)      after every finished task
+    progress_callback(percent) after every finished task, 0..100
+    should_stop()              checked about every 0.1 s; if it returns True the
+                               tasks that did not start are cancelled and
+                               (None, records_so_far) is returned
+
 Timing record: task_id, chunk_id, worker_id (int, 0..n-1), start_time and
 end_time (seconds from the start of the run), duration, status ("completed").
 
@@ -14,7 +21,7 @@ end_time (seconds from the start of the run), duration, status ("completed").
 """
 import time
 
-from dask.distributed import Client, LocalCluster, get_worker
+from dask.distributed import Client, LocalCluster, get_worker, wait
 
 from core.execution import timed_task
 
@@ -39,12 +46,16 @@ def create_cluster(n_workers):
 
 
 def run_dask(tasks, worker_fn, combine_fn, n_workers=4,
-             scheduling_type="dynamic", client=None):
+             scheduling_type="dynamic", client=None, task_callback=None,
+             progress_callback=None, should_stop=None):
     """Run the tasks on Dask workers and combine the partial results.
 
     client: optional existing Client. K-Means calls the runner once per
     iteration, so it should create the cluster once (create_cluster) and pass
     the client here, instead of starting a new cluster every iteration.
+
+    If should_stop() returns True the run is stopped: the result is None and
+    the records are only those of the tasks that finished.
     """
     if scheduling_type not in ("static", "dynamic"):
         raise ValueError("scheduling_type must be 'static' or 'dynamic'")
@@ -74,15 +85,42 @@ def run_dask(tasks, worker_fn, combine_fn, n_workers=4,
                 futures.append(client.submit(
                     _timed_task, worker_fn, task, i, run_start, pure=False))
 
-        outputs = client.gather(futures)          # same order as tasks
+        index = {f.key: i for i, f in enumerate(futures)}
+        partials = [None] * len(futures)
+        records = []
+        pending = set(futures)
+        stopped = False
+
+        while pending:
+            if should_stop is not None and should_stop():
+                client.cancel(futures)
+                stopped = True
+                break
+            try:
+                done, pending = wait(pending, timeout=0.1,
+                                     return_when="FIRST_COMPLETED")
+            except TimeoutError:
+                continue                  # nothing finished yet, check stop again
+            for future in done:
+                result, record = future.result()
+                partials[index[future.key]] = result
+                records.append(record)
+                if task_callback is not None:
+                    task_callback(record)
+                if progress_callback is not None:
+                    progress_callback(100.0 * len(records) / len(futures))
+    except BaseException:
+        client.cancel(futures)
+        raise
     finally:
         if own_cluster:
             client.close()
             cluster.close()
 
-    partials = [out[0] for out in outputs]
-    records = [out[1] for out in outputs]
-    return combine_fn(partials), records
+    records.sort(key=lambda r: r["task_id"])
+    if stopped:
+        return None, records
+    return combine_fn(partials), records       # partials are in task order
 
 
 if __name__ == "__main__":

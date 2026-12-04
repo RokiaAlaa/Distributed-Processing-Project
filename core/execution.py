@@ -93,11 +93,13 @@ def _run_multiprocessing(tasks, worker_fn, n_workers, scheduling_type,
 
 
 def run(tasks, worker_fn, combine_fn, mode="sequential", n_workers=4,
-        scheduling_type="dynamic", client=None):
+        scheduling_type="dynamic", client=None, task_callback=None,
+        progress_callback=None, should_stop=None):
     """Run every task in the chosen mode and combine the partial results.
 
-    client: only for mode="distributed". An existing Dask client, so K-Means
-    can keep one cluster for all its iterations (see core/dask_runner.py).
+    client, task_callback, progress_callback, should_stop: only for
+    mode="distributed" (see core/dask_runner.py). The other modes ignore them.
+    If should_stop() stops a distributed run, the result is None.
     """
     mode = str(mode).strip().lower()
     if mode not in MODES:
@@ -114,7 +116,10 @@ def run(tasks, worker_fn, combine_fn, mode="sequential", n_workers=4,
     if mode == "distributed":
         from core.dask_runner import run_dask      # imported here: it imports us
         return run_dask(tasks, worker_fn, combine_fn, n_workers,
-                        scheduling_type, client=client)
+                        scheduling_type, client=client,
+                        task_callback=task_callback,
+                        progress_callback=progress_callback,
+                        should_stop=should_stop)
 
     run_start = time.time()
     if mode == "sequential":
