@@ -37,8 +37,11 @@ def test_timing_records():
     assert [r["task_id"] for r in records] == list(range(len(tasks)))
     for r in records:
         assert fields <= set(r)
+        assert r["start_time"] >= 0              # seconds from run start
         assert r["end_time"] >= r["start_time"]
         assert r["duration"] >= 0
+        assert isinstance(r["worker_id"], int)
+        assert r["status"] == "completed"
 
 
 def test_static_spreads_tasks_evenly():
@@ -87,7 +90,7 @@ def _check_failure(out):
     assert out["correct"]
     assert out["recovered"]
     # nothing was finished by the killed worker after the crash
-    assert "worker-0" not in out["rescheduled_on"]
+    assert 0 not in out["rescheduled_on"]
     # no task lost, none counted twice
     ids = sorted(r["task_id"] for r in out["records"])
     assert ids == list(range(len(ids)))
@@ -118,4 +121,4 @@ def test_save_evidence(tmp_path):
     with open(paths[1]) as f:
         row = next(csv.DictReader(f))
     assert row["problem"] == "montecarlo"
-    assert row["recovered"] == "True"    
+    assert row["recovered"] == "True"
