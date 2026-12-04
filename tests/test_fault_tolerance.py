@@ -1,6 +1,7 @@
 import csv
 import os
 import sys
+import time
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
@@ -8,6 +9,9 @@ import numpy as np
 import pytest
 
 from core.dask_runner import run_dask
+from core.data_generator import generate_dataset
+from core.distributed import run_distributed
+from core.kmeans import kmeans
 from core.montecarlo import build_montecarlo_job, run_sequential
 from fault_tolerance.fault_tolerance import (kmeans_scenario,
                                              montecarlo_scenario,
@@ -122,3 +126,75 @@ def test_save_evidence(tmp_path):
         row = next(csv.DictReader(f))
     assert row["problem"] == "montecarlo"
     assert row["recovered"] == "True"
+
+# ------------------------------------------- progress, stop, K-Means on Dask
+def _sleepy(task):
+    time.sleep(0.3)
+    return task
+
+
+def _count(partials):
+    return len(partials)
+
+
+def test_callbacks():
+    tasks, fn, combine = build_montecarlo_job(400_000, chunk_size=50_000)
+    records, progress = [], []
+    run_dask(tasks, fn, combine, n_workers=2, task_callback=records.append,
+             progress_callback=progress.append)
+    assert sorted(r["task_id"] for r in records) == list(range(len(tasks)))
+    assert progress == sorted(progress)      # only goes up
+    assert progress[-1] == 100.0
+
+
+def test_stop_cancels_remaining_tasks():
+    started = time.time()
+    seen = []
+    result, records = run_dask(list(range(12)), _sleepy, _count, n_workers=2,
+                               task_callback=seen.append,
+                               should_stop=lambda: len(seen) >= 1)
+    assert result is None
+    assert 1 <= len(records) < 12
+    assert time.time() - started < 12 * 0.3 / 2    # did not wait for all tasks
+
+
+def test_kmeans_on_dask_matches_sequential():
+    X, _, _ = generate_dataset(n_samples=50_003, n_clusters=3, random_state=42)
+    expected = kmeans(X, k=3, random_state=42)
+    for scheduling in ("dynamic", "static"):
+        out = run_distributed(X, k=3, n_workers=2, chunk_size=10_000,
+                              scheduling_type=scheduling)
+        assert np.allclose(out["centers"], expected["centers"])
+        assert out["n_iter"] == expected["n_iter"]
+        assert not out["stopped"]
+        records = out["task_records"]
+        assert len(records) == out["n_iter"] * out["n_tasks_per_iteration"]
+        for r in records:
+            assert {"iteration", "n_points", "worker_id", "start_time",
+                    "end_time", "status"} <= set(r)
+        # every point is processed once in every iteration
+        for it in range(out["n_iter"]):
+            points = sum(r["n_points"] for r in records if r["iteration"] == it)
+            assert points == 50_003
+        # times run from the start of the whole run, so iterations follow each other
+        first = [r["start_time"] for r in records if r["iteration"] == 0]
+        last = [r["start_time"] for r in records
+                if r["iteration"] == out["n_iter"] - 1]
+        assert min(last) >= max(first)
+
+
+def test_kmeans_on_dask_callbacks_and_stop():
+    X, _, _ = generate_dataset(n_samples=50_000, n_clusters=3, random_state=42)
+    seen, progress = [], []
+    out = run_distributed(X, k=3, n_workers=2, chunk_size=10_000,
+                          task_callback=seen.append,
+                          progress_callback=progress.append)
+    assert len(seen) == len(out["task_records"])
+    assert progress[-1] == 100.0
+
+    seen = []
+    out = run_distributed(X, k=3, n_workers=2, chunk_size=10_000,
+                          task_callback=seen.append,
+                          should_stop=lambda: len(seen) >= 3)
+    assert out["stopped"]
+    assert out["n_iter"] < 5
