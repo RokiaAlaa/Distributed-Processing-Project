@@ -5,6 +5,7 @@ import matplotlib.pyplot as plt
 
 def plot_execution_time(df, problem):
     data = df[df["problem"] == problem].copy()
+    data = data[(data["mode"] == "sequential") | (data["n_workers"] == 4)]
 
     size_column = (
         "dataset_size" if "dataset_size" in data.columns
@@ -37,67 +38,34 @@ def plot_execution_time(df, problem):
 
     return fig
 
-
 def plot_speedup_efficiency(df, problem):
-    data = df[df["problem"] == problem].copy()
+    data = df[df["problem"] == problem]
 
     if data.empty:
         raise ValueError(f"No data found for {problem}")
 
-    if "dataset_size" in data.columns:
-        size_column = "dataset_size"
-    elif "n_simulations" in data.columns:
-        size_column = "n_simulations"
-    else:
-        raise ValueError("Dataset size column not found")
+    size_column = ("dataset_size" if "dataset_size" in data.columns
+                   else "n_simulations")
+    size = data[size_column].max()
+    data = data[(data[size_column] == size) & (data["mode"] != "sequential")]
 
-    summary = (
-        data.groupby([size_column, "mode"])[
-            ["speedup", "efficiency"]
-        ]
-        .mean()
-        .reset_index()
-    )
+    fig, axes = plt.subplots(1, 2, figsize=(12, 5))
 
-    fig, ax = plt.subplots(figsize=(10, 6))
+    for ax, column in zip(axes, ["speedup", "efficiency"]):
+        for mode, group in data.groupby("mode"):
+            group = group.sort_values("n_workers")
+            ax.plot(group["n_workers"], group[column], marker="o", label=mode)
+        ax.set_title(f"{column.title()} vs Workers")
+        ax.set_xlabel("Number of workers")
+        ax.set_ylabel(column.title())
+        ax.set_xticks(sorted(data["n_workers"].unique()))
+        ax.legend()
+        ax.grid(True)
 
-    for mode in summary["mode"].unique():
-
-        if mode.lower() == "sequential":
-            continue
-
-        mode_data = summary[
-            summary["mode"] == mode
-        ].sort_values(by=size_column)
-
-        ax.plot(
-            mode_data[size_column],
-            mode_data["speedup"],
-            marker="o",
-            linestyle="-",
-            label=f"{mode} Speedup"
-        )
-
-        ax.plot(
-            mode_data[size_column],
-            mode_data["efficiency"],
-            marker="s",
-            linestyle="--",
-            label=f"{mode} Efficiency"
-        )
-
-    ax.set_title(
-        f"{problem} - Speedup and Efficiency vs Dataset Size"
-    )
-    ax.set_xlabel("Dataset Size")
-    ax.set_ylabel("Value")
-    ax.legend()
-    ax.grid(True)
-
+    fig.suptitle(f"{problem} ({size:,} items)")
     fig.tight_layout()
 
     return fig
-
 
 def plot_chunk_size_effect(df, problem):
     data = df[df["problem"] == problem].copy()
@@ -157,6 +125,9 @@ def plot_worker_timeline(records, problem):
     if size_column in data.columns:
         data = data[data[size_column] == data[size_column].max()]
 
+    if "n_workers" in data.columns:
+        data = data[data["n_workers"] == data["n_workers"].max()]
+        
     # Calculate elapsed time
     first_start = data["start_time"].min()
 
