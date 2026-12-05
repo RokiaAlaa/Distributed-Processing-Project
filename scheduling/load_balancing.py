@@ -11,8 +11,11 @@ from typing import Dict, List, Optional, Sequence
 
 import numpy as np
 
-from scheduling.scheduling import (RESULTS_CSV_DIR, Task, make_tasks,
-                                   run_scheduled_kmeans, save_task_records_csv)
+from scheduling.scheduling import (COMPARISON_HEADER, RESULTS_CSV_DIR, Task,
+                                   append_csv, make_tasks, measure_generic,
+                                   run_scheduled_generic, run_scheduled_kmeans,
+                                   same_result, save_task_records_csv,
+                                   shared_dask_client, task_cost)
 
 IMBALANCE_THRESHOLD = 1.2
 
@@ -27,7 +30,7 @@ def analyze_imbalance(task_records: List[dict], n_workers: int) -> dict:
     by_iter: Dict[int, List[dict]] = defaultdict(list)
 
     for r in task_records:
-        by_iter[r["iteration"]].append(r)
+        by_iter[r.get("iteration", 0)].append(r)
 
     busy = np.zeros(n_workers)
     tasks_n = np.zeros(n_workers, dtype=int)
@@ -43,7 +46,7 @@ def analyze_imbalance(task_records: List[dict], n_workers: int) -> dict:
             w = r["worker_id"]
             busy[w] += r["duration"]
             tasks_n[w] += 1
-            points[w] += r["n_points"]
+            points[w] += r.get("n_points", 0)
 
     capacity = span_total * n_workers
     idle = max(capacity - busy.sum(), 0.0)
@@ -238,5 +241,89 @@ def compare_before_after(X, initial_centers, n_workers: int = 4, chunk_size: int
                     round(im["utilization_percent"], 1),
                     round(im["total_idle_time"], 4)
                 ])
+
+    return res
+
+
+# ------------------------------------------------------------------
+# 4) GENERIC load balancing (K-Means and Monte Carlo, via core.execution.run)
+# ------------------------------------------------------------------
+# Splitting a Monte Carlo chunk would change its random stream (the stream is
+# tied to chunk_id), so the generic version only re-orders / re-assigns tasks.
+
+GENERIC_STRATEGIES = ("lpt_static", "dynamic_largest_first")
+
+
+def strategy_kwargs(tasks, strategy):
+    if strategy == "lpt_static":
+        return {"scheduling": "static", "static_strategy": "lpt"}
+
+    if strategy == "dynamic_largest_first":
+        order = sorted(range(len(tasks)),
+                       key=lambda i: task_cost(tasks[i]), reverse=True)
+        return {"scheduling": "dynamic", "order": order}
+
+    raise ValueError(f"strategy must be one of {GENERIC_STRATEGIES}")
+
+
+def run_with_load_balancing_generic(tasks, worker_fn, combine_fn,
+                                    strategy="dynamic_largest_first",
+                                    mode="multiprocessing", n_workers=4, **kw):
+    tasks = list(tasks)
+    return run_scheduled_generic(tasks, worker_fn, combine_fn, mode, n_workers,
+                                 **strategy_kwargs(tasks, strategy), **kw)
+
+
+def compare_before_after_generic(job, mode="multiprocessing", n_workers=4,
+                                 repetitions=3,
+                                 strategy="dynamic_largest_first",
+                                 problem="", skew=None, save=True) -> dict:
+    """before = static block, after = the chosen strategy."""
+    from monitoring.monitoring import save_task_records
+
+    tasks = job[0]
+    res = {}
+
+    with shared_dask_client(mode, n_workers) as client:
+        if mode == "distributed":                       # warm-up, not measured
+            measure_generic(job, mode, n_workers, 1, client,
+                            scheduling="dynamic")
+
+        for label in ("before", "after"):
+            if label == "before":
+                sched = {"scheduling": "static", "static_strategy": "block"}
+            else:
+                sched = strategy_kwargs(tasks, strategy)
+
+            m = measure_generic(job, mode, n_workers, repetitions, client,
+                                **sched)
+            m["imbalance"] = analyze_imbalance(m["records"], n_workers)
+            res[label] = m
+
+    res["strategy"] = strategy
+    res["improvement_percent"] = 100 * (
+        1 - res["after"]["avg_makespan"] / res["before"]["avg_makespan"])
+    res["same_result"] = same_result(res["before"]["result"],
+                                     res["after"]["result"])
+
+    if save:
+        rows = []
+
+        for label in ("before", "after"):
+            m, im = res[label], res[label]["imbalance"]
+            rows.append([
+                problem, mode, len(tasks), n_workers, skew, label,
+                "static_block" if label == "before" else strategy,
+                round(m["avg_wall"], 4), round(m["avg_makespan"], 4),
+                round(im["imbalance_ratio"], 3),
+                round(im["utilization_percent"], 1),
+                round(im["total_idle_time"], 4)])
+            save_task_records(
+                m["records"],
+                f"task_records_{problem}_{mode}_{label}_lb.csv",
+                problem, mode, label)
+
+        append_csv(RESULTS_CSV_DIR / "load_balancing_comparison_all.csv",
+                   COMPARISON_HEADER, rows)
 
     return res
