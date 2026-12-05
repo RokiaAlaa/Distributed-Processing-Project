@@ -458,4 +458,3 @@ if __name__ == "__main__":
     print(mon.save_records(
         "task_records_montecarlo_multiprocessing.csv"
     ))
-```
