@@ -112,102 +112,46 @@ def run_kmeans_experiment(
     random_state=42
 ):
     """Run K-Means and measure execution time and peak RAM."""
+    from core.sequential import run_sequential
+    from core.distributed import run_distributed
+    from scheduling.scheduling import run_scheduled
+
+    common = {"k": k, "chunk_size": chunk_size, "max_iter": max_iter,
+              "tol": tol, "random_state": random_state}
+    workers = 1 if mode == "sequential" else n_workers
 
     start_time = time.perf_counter()
-    timeline_offset = 0.0
-    all_records = []
-    converged = False
 
     with PeakMemoryMonitor() as memory_monitor:
-
-        centroids = initialize_centroids(X, k, random_state)
-        chunks = split_dataset(X, chunk_size)
-
-        for iteration in range(max_iter):
-
-            tasks = [(chunk, centroids) for chunk in chunks]
-
-            iteration_start = time.perf_counter()
-
-            partial_result, records = run(
-                tasks=tasks,
-                worker_fn=kmeans_worker,
-                combine_fn=combine_kmeans_results,
-                mode=mode,
-                n_workers=n_workers
-            )
-
-            iteration_elapsed = time.perf_counter() - iteration_start
-
-            if partial_result is None:
-                raise RuntimeError(
-                    "Experiment was stopped before completion."
-                )
-
-            total_sums, total_counts = partial_result
-
-            new_centroids = centroids.copy()
-
-            for cluster in range(k):
-
-                if total_counts[cluster] > 0:
-                    new_centroids[cluster] = (
-                        total_sums[cluster] / total_counts[cluster]
-                    )
-
-            for record in records:
-
-                record["iteration"] = iteration + 1
-                record["n_points"] = len(X)
-                record["problem"] = "K-Means"
-                record["mode"] = mode
-
-                record["start_time"] += timeline_offset
-                record["end_time"] += timeline_offset
-
-            all_records.extend(records)
-
-            timeline_offset += iteration_elapsed
-
-            movement = np.linalg.norm(
-                new_centroids - centroids,
-                axis=1
-            )
-
-            centroids = new_centroids
-
-            if np.max(movement) <= tol:
-                converged = True
-                break
-
-        labels, minimum_distances = assign_clusters(
-            X,
-            centroids
-        )
-
-        inertia = float(np.sum(minimum_distances))
+        if mode == "sequential":
+            out = run_sequential(X, **common)
+        elif mode == "multiprocessing":
+            out = run_scheduled(X, n_workers=n_workers, **common)
+        else:
+            out = run_distributed(X, n_workers=n_workers, **common)
 
     execution_time = time.perf_counter() - start_time
     peak_ram_mb = memory_monitor.peak_mb
 
-    for record in all_records:
-        record["peak_ram_mb"] = peak_ram_mb
+    records = out["task_records"]
+    for record in records:
+        record.update(problem="K-Means", mode=mode, n_workers=workers,
+                      peak_ram_mb=peak_ram_mb)
 
     return {
         "problem": "K-Means",
         "mode": mode,
         "n_samples": len(X),
         "k": k,
-        "n_workers": 1 if mode == "sequential" else n_workers,
+        "n_workers": workers,
         "chunk_size": chunk_size,
         "execution_time_seconds": execution_time,
         "peak_ram_mb": peak_ram_mb,
-        "inertia": inertia,
-        "n_iter": iteration + 1,
-        "converged": converged,
-        "task_records": all_records
+        "inertia": out["inertia"],
+        "n_iter": out["n_iter"],
+        "converged": out["converged"],
+        "task_records": records
     }
-
 
 def run_kmeans_k_experiments(
     k_values=(3, 5, 8),
@@ -864,7 +808,7 @@ def run_montecarlo_size_experiments(
 def run_chunk_size_experiments(
     chunk_sizes=(100, 1000, 10000, 50000),
     repeats=3,
-    kmeans_size=10000,
+    kmeans_size=100_000,
     montecarlo_size=1000000,
     n_workers=4
 ):
