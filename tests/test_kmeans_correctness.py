@@ -4,8 +4,8 @@ import numpy as np
 from sklearn.cluster import KMeans
 from sklearn.metrics import adjusted_rand_score
 
-from kmeans.data_generator import generate_dataset
-from kmeans.algorithm import kmeans, initialize_centroids
+from core.data_generator import generate_dataset
+from core.kmeans import kmeans, initialize_centroids
 
 
 def validate_kmeans(
