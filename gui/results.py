@@ -1,6 +1,9 @@
 import csv
+import json
 from datetime import datetime
+from pathlib import Path
 
+import numpy as np
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
     QAbstractItemView, QFileDialog, QHeaderView, QLabel, QMessageBox,
@@ -12,6 +15,9 @@ from gui.charts_view import ChartsView
 COLUMNS = ["time", "problem", "mode", "workers", "chunk_size", "scheduling",
            "size", "k", "seed", "run", "execution_time", "status", "result"]
 
+HISTORY_FILE = (Path(__file__).resolve().parents[1]
+                / "results" / "gui_history.jsonl")
+
 
 def summary_text(result):
     s = result["summary"]
@@ -20,12 +26,13 @@ def summary_text(result):
     if result["problem"] == "kmeans":
         return (f"Iterations: {s['iterations']}\n"
                 f"Inertia (SSE): {s['inertia']:,.2f}\n"
-                f"Final centers:\n{s['centers']}")
+                f"Final centers:\n{np.array(s['centers'])}")
     return (f"Simulations: {s['n_simulations']:,}\n"
             f"Mean return: {s['mean_return']:.6f}\n"
             f"Loss probability: {s['loss_probability']:.4%}\n"
             f"VaR ({s['confidence_level']:.1%}): {s['var']:.6f}\n"
             f"Worst 1% mean loss: {s['worst_case_mean']:.6f}")
+
 
 class Results(QWidget):
     def __init__(self):
@@ -72,13 +79,43 @@ class Results(QWidget):
         layout = QVBoxLayout(self)
         layout.addWidget(splitter)
 
+        self.load_history()
+
+    # ---------------------------------------------------------- history
+    def append_row(self, item):
+        self.results.append(item)
+        index = self.table.rowCount()
+        self.table.insertRow(index)
+        for col, name in enumerate(COLUMNS):
+            self.table.setItem(
+                index, col, QTableWidgetItem(str(item["row"][name])))
+
+    def save_item(self, item):
+        try:
+            HISTORY_FILE.parent.mkdir(parents=True, exist_ok=True)
+            # default= turns numpy arrays and numbers into plain values
+            line = json.dumps(item, default=lambda value: value.tolist())
+            with open(HISTORY_FILE, "a", encoding="utf-8") as f:
+                f.write(line + "\n")
+        except (OSError, TypeError, AttributeError) as exc:
+            QMessageBox.warning(self, "History not saved", str(exc))
+
+    def load_history(self):
+        if not HISTORY_FILE.exists():
+            return
+        with open(HISTORY_FILE, encoding="utf-8") as f:
+            for line in f:
+                try:
+                    self.append_row(json.loads(line))
+                except (ValueError, KeyError):
+                    continue      # skip a damaged line
+        self.table.scrollToBottom()
+
     def add_result(self, number, result):
         cfg = result["config"]
         kmeans = result["problem"] == "kmeans"
         s = result["summary"]
         mode = result["mode"]
-        # scheduling does not apply to every mode
-        scheduled = mode != "sequential"
 
         row = {
             "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
@@ -86,7 +123,8 @@ class Results(QWidget):
             "mode": mode,
             "workers": cfg["n_workers"],
             "chunk_size": cfg["chunk_size"],
-            "scheduling": cfg["scheduling_type"] if scheduled else "",
+            "scheduling": ("" if mode == "sequential"
+                           else cfg["scheduling_type"]),
             "size": cfg["dataset_size"] if kmeans else cfg["n_simulations"],
             "k": cfg["k"] if kmeans else "",
             "seed": cfg["random_seed"],
@@ -98,12 +136,10 @@ class Results(QWidget):
                        else f"var={s['var']:.6f}"),
         }
 
-        self.results.append({"row": row, "full": result})
-        index = self.table.rowCount()
-        self.table.insertRow(index)
-        for col, name in enumerate(COLUMNS):
-            self.table.setItem(index, col, QTableWidgetItem(str(row[name])))
-        self.table.selectRow(index)
+        item = {"row": row, "full": result}
+        self.append_row(item)
+        self.save_item(item)
+        self.table.selectRow(self.table.rowCount() - 1)
 
     def show_selected(self):
         index = self.table.currentRow()
