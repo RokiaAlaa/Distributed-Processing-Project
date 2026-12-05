@@ -150,10 +150,7 @@ class ConfigureRun(QWidget):
         self.kmeans_box.setVisible(problem == "kmeans")
         self.mc_box.setVisible(problem == "montecarlo")
         self.n_workers.setEnabled(mode != "sequential")
-        # K-Means on Dask does not support scheduling yet
-        self.scheduling.setEnabled(
-            mode == "multiprocessing"
-            or (mode == "distributed" and problem == "montecarlo"))
+        self.scheduling.setEnabled(mode != "sequential")
 
     def load_csv(self):
         path, _ = QFileDialog.getOpenFileName(

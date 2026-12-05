@@ -3,19 +3,20 @@ from datetime import datetime
 
 from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import (
-    QAbstractItemView, QFileDialog, QGridLayout, QHeaderView, QLabel,
-    QMessageBox, QPlainTextEdit, QPushButton, QTableWidget, QTableWidgetItem,
-    QTabWidget, QVBoxLayout, QWidget)
+    QAbstractItemView, QFileDialog, QHeaderView, QLabel, QMessageBox,
+    QPlainTextEdit, QPushButton, QSplitter, QTableWidget, QTableWidgetItem,
+    QVBoxLayout, QWidget)
+
+from gui.charts_view import ChartsView
 
 COLUMNS = ["time", "problem", "mode", "workers", "chunk_size", "scheduling",
            "size", "k", "seed", "run", "execution_time", "status", "result"]
 
-CHARTS = ["Execution time", "Speedup and efficiency",
-          "Chunk size effect", "Worker timeline"]
-
 
 def summary_text(result):
     s = result["summary"]
+    if s is None:
+        return "Stopped before completion, no result."
     if result["problem"] == "kmeans":
         return (f"Iterations: {s['iterations']}\n"
                 f"Inertia (SSE): {s['inertia']:,.2f}\n"
@@ -26,18 +27,12 @@ def summary_text(result):
             f"VaR ({s['confidence_level']:.1%}): {s['var']:.6f}\n"
             f"Worst 1% mean loss: {s['worst_case_mean']:.6f}")
 
-
 class Results(QWidget):
     def __init__(self):
         super().__init__()
         self.results = []     # full results, records are needed for charts
 
-        # Charts: placeholders until visualization/charts.py is ready
-        self.charts = QTabWidget()
-        for name in CHARTS:
-            label = QLabel(f"{name}\n(waiting for the charts module)")
-            label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            self.charts.addTab(label, name)
+        self.charts = ChartsView()
 
         self.table = QTableWidget(0, len(COLUMNS))
         self.table.setHorizontalHeaderLabels(COLUMNS)
@@ -56,16 +51,26 @@ class Results(QWidget):
         export_btn = QPushButton("Export CSV")
         export_btn.clicked.connect(self.export_csv)
 
+        top = QSplitter(Qt.Orientation.Horizontal)
+        top.addWidget(self.charts)
+        top.addWidget(self.summary)
+        top.setSizes([750, 250])
+
+        history = QWidget()
+        history_layout = QVBoxLayout(history)
+        history_layout.setContentsMargins(0, 0, 0, 0)
+        history_layout.addWidget(QLabel("History"))
+        history_layout.addWidget(self.table)
+        history_layout.addWidget(export_btn)
+        history.setMinimumHeight(220)
+
+        splitter = QSplitter(Qt.Orientation.Vertical)
+        splitter.addWidget(top)
+        splitter.addWidget(history)
+        splitter.setSizes([500, 280])
+
         layout = QVBoxLayout(self)
-        grid = QGridLayout()
-        grid.addWidget(self.charts, 0, 0)
-        grid.addWidget(self.summary, 0, 1)
-        grid.setColumnStretch(0, 2)
-        grid.setColumnStretch(1, 1)
-        layout.addLayout(grid)
-        layout.addWidget(QLabel("History"))
-        layout.addWidget(self.table)
-        layout.addWidget(export_btn)
+        layout.addWidget(splitter)
 
     def add_result(self, number, result):
         cfg = result["config"]
@@ -73,16 +78,14 @@ class Results(QWidget):
         s = result["summary"]
         mode = result["mode"]
         # scheduling does not apply to every mode
-        scheduled = mode == "multiprocessing" or (
-            mode == "distributed" and not kmeans)
+        scheduled = mode != "sequential"
 
         row = {
             "time": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
             "problem": result["problem"],
             "mode": mode,
             "workers": cfg["n_workers"],
-            "chunk_size": "" if kmeans and mode == "sequential"
-                          else cfg["chunk_size"],
+            "chunk_size": cfg["chunk_size"],
             "scheduling": cfg["scheduling_type"] if scheduled else "",
             "size": cfg["dataset_size"] if kmeans else cfg["n_simulations"],
             "k": cfg["k"] if kmeans else "",
@@ -90,7 +93,8 @@ class Results(QWidget):
             "run": number,
             "execution_time": f"{result['execution_time']:.4f}",
             "status": "stopped" if result["stopped"] else "completed",
-            "result": (f"inertia={s['inertia']:.2f}" if kmeans
+            "result": ("" if s is None
+                       else f"inertia={s['inertia']:.2f}" if kmeans
                        else f"var={s['var']:.6f}"),
         }
 
@@ -106,6 +110,7 @@ class Results(QWidget):
         if 0 <= index < len(self.results):
             self.summary.setPlainText(
                 summary_text(self.results[index]["full"]))
+            self.charts.show_run(self.results[index]["full"])
 
     def export_csv(self):
         if not self.results:
