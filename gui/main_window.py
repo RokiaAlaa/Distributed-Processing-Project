@@ -4,13 +4,6 @@ from gui.results import Results
 from gui.configure_run import ConfigureRun
 from gui.live_monitor import LiveMonitor
 
-
-def _placeholder(text):
-    label = QLabel(text)
-    label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-    return label
-
-
 class MainWindow(QMainWindow):
     def __init__(self):
         super().__init__()
