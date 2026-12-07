@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")
 import numpy as np
 import pytest
 
-from core.dask_runner import run_dask
+from core.dask_runner import create_cluster, run_dask
 from core.data_generator import generate_dataset
 from core.distributed import run_distributed
 from core.kmeans import kmeans
@@ -148,14 +148,22 @@ def test_callbacks():
 
 
 def test_stop_cancels_remaining_tasks():
-    started = time.time()
     seen = []
-    result, records = run_dask(list(range(12)), _sleepy, _count, n_workers=2,
-                               task_callback=seen.append,
-                               should_stop=lambda: len(seen) >= 1)
+    # Start the cluster before timing: starting worker processes is slow on
+    # Windows and is not what this test checks. Only the run is timed.
+    cluster, client = create_cluster(2)
+    try:
+        started = time.time()
+        result, records = run_dask(list(range(12)), _sleepy, _count, n_workers=2,
+                                   client=client, task_callback=seen.append,
+                                   should_stop=lambda: len(seen) >= 1)
+        elapsed = time.time() - started
+    finally:
+        client.close()
+        cluster.close()
     assert result is None
     assert 1 <= len(records) < 12
-    assert time.time() - started < 12 * 0.3 / 2    # did not wait for all tasks
+    assert elapsed < 12 * 0.3 / 2    # did not wait for all tasks
 
 
 def test_kmeans_on_dask_matches_sequential():
