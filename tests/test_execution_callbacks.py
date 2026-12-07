@@ -58,7 +58,8 @@ def test_stop_in_every_mode(mode, scheduling):
                           should_stop=lambda: len(seen) >= 1)
     assert result is None                  # None means "stopped"
     assert 1 <= len(records) < 12
-    assert time.time() - started < 12 * 0.3 / 2
+    # Windows spawns worker processes slowly; stay below the full sequential time (3.6 s)
+    assert time.time() - started < 3.0
 
 
 def test_no_callbacks_still_works():
