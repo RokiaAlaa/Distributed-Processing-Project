@@ -51,8 +51,10 @@ def analyze_imbalance(task_records: List[dict], n_workers: int) -> dict:
     capacity = span_total * n_workers
     idle = max(capacity - busy.sum(), 0.0)
 
-    mean_busy = busy.mean() if busy.mean() > 0 else 1e-12
-    ratio = float(busy.max() / mean_busy)
+    # If every task is shorter than the clock tick (about 15 ms on Windows) all
+    # durations are 0. Nothing can be called unbalanced then, so the ratio is 1.0.
+    mean_busy = busy.mean()
+    ratio = float(busy.max() / mean_busy) if mean_busy > 0 else 1.0
 
     per_worker = []
 

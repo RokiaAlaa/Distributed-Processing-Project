@@ -282,3 +282,11 @@ def test_save_task_records_columns(tmp_path):
     assert rows[0]["problem"] == "montecarlo"
     assert rows[0]["chunk_id"] == "0"
     assert rows[0]["worker_id"] == "1"
+
+
+def test_analyze_imbalance_with_zero_durations():
+    """Tasks shorter than the clock tick get duration 0 (seen on Windows)."""
+    records = [{"task_id": i, "worker_id": i % 2, "start_time": 1.0,
+                "end_time": 1.0, "duration": 0.0, "status": "completed"}
+               for i in range(4)]
+    assert analyze_imbalance(records, 2)["imbalance_ratio"] == 1.0
